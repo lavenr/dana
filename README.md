@@ -9,7 +9,7 @@
 | `api_tests/` | 接口自动化（pytest + YAML 数据驱动） | ✅ 已迁入，静态验证通过 |
 | `ui_tests/` | App UI 自动化（uiautomator2） | ⏳ 待迁（源：`~/.openclaw-autoclaw/workspace/chat-app-automation/`） |
 | `jmeter/` | 性能/并发脚本（.jmx） | ⏳ 待迁（源：`~/Downloads/项目工作文档集合/jmeter脚本`、`jmeter_data`，**有 7 对重名**） |
-| `scripts/` | 独立工具脚本（送礼、薪资核对、日志分析等） | ⏳ 待迁 |
+| `scripts/` | 独立工具脚本（上麦保活、送礼、补币、退款、日志分析、薪资校验） | ✅ 已迁入 20 个文件，见 [scripts/README.md](scripts/README.md) |
 | `docs/` | 测试方案、盘点记录、排查手册 | 编写中 |
 
 ## 快速开始

@@ -10,6 +10,10 @@ config.private.py
 *.private.py
 token.conf
 *.token
+dana_config.json
+.dana_token.json
+admin_token.txt
+da_token.txt
 
 # ---- IDE / 系统 ----
 .idea/

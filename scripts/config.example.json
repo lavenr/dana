@@ -1,0 +1,6 @@
+{
+  "_comment": "复制为 dana_config.json 后填入真实值。dana_config.json 已在 .gitignore 中，不会被提交。",
+  "username": "your-account@example.com",
+  "password": "REPLACE_ME",
+  "clientId": "REPLACE_WITH_32_CHARS"
+}
