@@ -1,0 +1,181 @@
+# 麦位操作 — 上麦/下麦/锁麦/禁麦/开麦/关麦/邀请/踢人
+module: mic
+description: >
+  麦位操作模块。setup=room → 自动进房，setup=mic → 自动进房+上麦(seat=3)。
+  上麦后在麦位上的操作（锁麦/禁麦/开麦/送礼）依赖上麦状态。
+  房间内操作的核心 uri 通道是 POST /sendmsg，由执行器根据 macro 或 request 自动处理。
+
+cases:
+  # ─── 上麦 / 下麦 ───
+  - name: 上麦-seat3
+    tags: [smoke]
+    desc: 进房后上麦 seat=3
+    setup: room
+    macro: voice_up
+    macro_params:
+      seat: "3"
+    expect:
+      status: 200
+      code: 200
+
+  - name: 上麦-seat8
+    tags: []
+    desc: 上麦 seat=8
+    setup: room
+    macro: voice_up
+    macro_params:
+      seat: "8"
+    expect:
+      status: 200
+      code: 200
+
+  - name: 下麦
+    tags: [smoke]
+    desc: 先上麦 seat=6，再下麦
+    setup: room
+    steps:
+      - macro: voice_up
+        macro_params:
+          seat: "6"
+        expect:
+          status: 200
+          code: 200
+      - macro: voice_down
+        macro_params:
+          seat: "6"
+        expect:
+          status: 200
+          code: 200
+
+  # ─── 异常：未上麦就下麦 ───
+  - name: 未上麦直接下麦
+    tags: [negative]
+    desc: 没上麦就调用 voice_down → 预期被拒绝
+    setup: room
+    macro: voice_down
+    macro_params:
+      seat: "3"
+    expect:
+      code_neq: 200
+
+  # ─── 异常：上已被占的麦位 ───
+  - name: 上已被占麦位
+    tags: [negative]
+    desc: 上麦后，再上同一个麦位 → 预期被拒绝
+    setup: mic
+    macro: voice_up
+    macro_params:
+      seat: "3"
+    expect:
+      code_neq: 200
+
+  # ─── 锁麦 / 解锁 ───
+  - name: 锁麦-seat1
+    tags: [smoke]
+    desc: 锁住 seat=1
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/room/action/wheatBlockadeSave
+      body:
+        rid: "1101233"
+        bid: "1"
+        status: "1"
+    cleanup:
+      request:
+        method: POST
+        path: /api/v1/room/action/wheatBlockadeSave
+        body:
+          rid: "1101233"
+          bid: "1"
+          status: "0"
+    expect:
+      status: 200
+      code: 200
+
+  - name: 解锁麦位
+    tags: []
+    desc: 先锁 seat=4，再解锁
+    setup: room
+    steps:
+      - request:
+          method: POST
+          path: /api/v1/room/action/wheatBlockadeSave
+          body: {rid: "1101233", bid: "4", status: "1"}
+        expect:
+          status: 200
+          code: 200
+      - request:
+          method: POST
+          path: /api/v1/room/action/wheatBlockadeSave
+          body: {rid: "1101233", bid: "4", status: "0"}
+        expect:
+          status: 200
+          code: 200
+
+  # ─── 异常：锁麦后上麦 ───
+  - name: 锁麦后尝试上麦
+    tags: [negative]
+    desc: 锁 seat=1 后，尝试上 seat=1 → 预期被拒绝
+    setup: room
+    steps:
+      - request:
+          method: POST
+          path: /api/v1/room/action/wheatBlockadeSave
+          body: {rid: "1101233", bid: "1", status: "1"}
+        expect: {status: 200, code: 200}
+      - macro: voice_up
+        macro_params:
+          seat: "1"
+        expect:
+          code_neq: 200
+      # 清理：解锁
+      - request:
+          method: POST
+          path: /api/v1/room/action/wheatBlockadeSave
+          body: {rid: "1101233", bid: "1", status: "0"}
+
+  # ─── 禁麦 / 解禁 ───
+  - name: 禁麦-seat5
+    tags: [smoke]
+    desc: 先上麦 seat=5，再禁麦 seat=5（status=1），再解禁（status=2）
+    setup: room
+    steps:
+      - macro: voice_up
+        macro_params: {seat: "5"}
+        expect: {status: 200, code: 200}
+      - macro: mic_muted
+        macro_params: {seat: "5", status: "1"}
+        expect: {status: 200, code: 200}
+      - macro: mic_muted
+        macro_params: {seat: "5", status: "2"}
+        expect: {status: 200, code: 200}
+
+  # ─── 开麦 / 关麦 ───
+  - name: 关麦再开麦
+    tags: []
+    desc: 上麦 seat=3，关麦（status=2），再开麦（status=1）
+    setup: room
+    steps:
+      - macro: voice_up
+        macro_params: {seat: "3"}
+        expect: {status: 200, code: 200}
+      - macro: voice_voiceClose
+        macro_params: {tuid: "1101233", status: "2"}
+        expect: {status: 200, code: 200}
+      - macro: voice_voiceClose
+        macro_params: {tuid: "1101233", status: "1"}
+        expect: {status: 200, code: 200}
+
+  # ─── 邀请上麦 ───
+  - name: 邀请上麦
+    tags: [skip]
+    desc: skip — 需要另一个在线用户在房间内
+    setup: room
+    macro: voice_invite
+    macro_params:
+      seat: "3"
+      tuid: "1101293"
+    expect:
+      status: 200
+      code: 200

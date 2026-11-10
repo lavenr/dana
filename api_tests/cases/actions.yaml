@@ -1,0 +1,215 @@
+# 房间内写操作 — 送礼/红包/布局/背景
+module: actions
+description: >
+  写操作模块。送礼依赖上麦状态（setup=mic）。红包/布局/背景只需要进房即可（setup=room）。
+  每个写操作都有清理策略：操作完恢复或消耗资源（红包消耗金币，无法恢复，需注意测试账号余额）。
+
+cases:
+  # ─── 送礼 ───
+  - name: 全麦送礼
+    tags: [smoke]
+    desc: 上麦后向全麦送礼，propid=61197
+    setup: mic
+    request:
+      method: POST
+      path: /api/v1/props/gift/multiSend
+      body:
+        rid: "1101233"
+        fuid: "1101233"
+        ip: ""
+        content:
+          seat: "8"
+          propid: "61197"
+          num: 1
+          tidList: ["1101293"]
+          seatList: ["3"]
+          isall: 1
+        backpack: false
+    expect:
+      status: 200
+      code: 200
+
+  - name: 指定麦位送礼
+    tags: []
+    desc: 只给 seat=3 送礼（isall=0）
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/props/gift/multiSend
+      body:
+        rid: "1101233"
+        fuid: "1101233"
+        ip: ""
+        content:
+          seat: "8"
+          propid: "61197"
+          num: 1
+          tidList: []
+          seatList: ["3"]
+          isall: 0
+        backpack: false
+    expect:
+      status: 200
+      code: 200
+
+  # ─── 红包 ───
+  - name: 发房间红包
+    tags: [smoke]
+    desc: 发 320 金币的 ROOM 红包（注意：金币不可逆，跑多了会耗尽）
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/room/redPacket/sendRedPacket
+      body:
+        rid: "1101233"
+        redPacketCoins: 320
+        redPacketNum: 1
+        blessing: ""
+        redPacketType: ROOM
+    expect:
+      status: 200
+      code: 200
+
+  # ─── 异常：余额不足发红包 ───
+  - name: 余额不足发巨额红包
+    tags: [negative]
+    desc: 发 9999999 金币红包 → 预期被拒绝
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/room/redPacket/sendRedPacket
+      body:
+        rid: "1101233"
+        redPacketCoins: 9999999
+        redPacketNum: 1
+        blessing: ""
+        redPacketType: ROOM
+    expect:
+      code_neq: 200
+
+  # ─── 麦位布局 ───
+  - name: 切20麦位
+    tags: [smoke]
+    desc: 切换为 20 麦位布局，然后切回 20（默认值）
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/room/action/setRoomProperty
+      body:
+        ruid: "1101233"
+        val: "20"
+        key: seat_layout
+    expect:
+      status: 200
+      code: 200
+
+  - name: 切15麦位
+    tags: []
+    desc: 切换到 15 麦位
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/room/action/setRoomProperty
+      body:
+        ruid: "1101233"
+        val: "15"
+        key: seat_layout
+    cleanup:
+      request:
+        method: POST
+        path: /api/v1/room/action/setRoomProperty
+        body:
+          ruid: "1101233"
+          val: "20"
+          key: seat_layout
+    expect:
+      status: 200
+      code: 200
+
+  - name: 切10麦位
+    tags: []
+    desc: 切换到 10 麦位
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/room/action/setRoomProperty
+      body:
+        ruid: "1101233"
+        val: "10"
+        key: seat_layout
+    cleanup:
+      request:
+        method: POST
+        path: /api/v1/room/action/setRoomProperty
+        body:
+          ruid: "1101233"
+          val: "20"
+          key: seat_layout
+    expect:
+      status: 200
+      code: 200
+
+  - name: 切30麦位
+    tags: []
+    desc: 切换到 30 麦位
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/room/action/setRoomProperty
+      body:
+        ruid: "1101233"
+        val: "30"
+        key: seat_layout
+    cleanup:
+      request:
+        method: POST
+        path: /api/v1/room/action/setRoomProperty
+        body:
+          ruid: "1101233"
+          val: "20"
+          key: seat_layout
+    expect:
+      status: 200
+      code: 200
+
+  # ─── 背景图 ───
+  - name: 查官方背景图
+    tags: []
+    desc: 获取官方背景图列表
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/room/background/getOfficialBackgroundList
+      body:
+        rid: "1101233"
+    expect:
+      status: 200
+      code: 200
+
+  - name: 查自定义背景图
+    tags: []
+    desc: 获取自定义背景图列表
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/room/background/getMyBackgroundList
+      body:
+        rid: "1101233"
+    expect:
+      status: 200
+      code: 200
+
+  - name: 设置官方背景
+    tags: []
+    desc: 设置官方背景 type=1, id=2366
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/room/background/setBackground
+      body:
+        rid: "1101233"
+        type: 1
+        id: 2366
+    expect:
+      status: 200
+      code: 200

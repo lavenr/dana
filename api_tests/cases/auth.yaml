@@ -1,0 +1,118 @@
+# 认证模块 — send 获取验证码 → login 登录
+module: auth
+description: >
+  认证流程是两步骤：
+    1. GET /captcha/emailapp/send → 触发服务端生成验证码
+    2. GET /captcha/emailapp/login?code=验证码 → 换取 token
+  每个用例通过 steps 先 send 再 login，保证步骤顺序。
+
+cases:
+  # ─── 正常场景 ───
+  - name: 正常登录获取token
+    tags: [smoke]
+    desc: send获取验证码 → 用123456登录 → 返回 Base64 格式 token
+    setup: none
+    steps:
+      - step: send验证码
+        request:
+          method: GET
+          path: /api/v1/account/session/captcha/emailapp/send
+          params: {username: "1003@qq.com"}
+        expect: {status: 200, code: 200}
+        delay: 1.0
+      - step: login
+        request:
+          method: GET
+          path: /api/v1/account/session/captcha/emailapp/login
+          params: {username: "1003@qq.com", code: "***"}
+        expect:
+          status: 200
+          code: 200
+          fields:
+            - path: data
+              type: str
+              min_len: 20
+              desc: token 为 Base64 字符串，长度 > 20
+
+  # ─── 异常场景 ───
+  - name: 错误验证码
+    tags: [negative]
+    desc: send后给错误验证码 → 业务 code != 200
+    setup: none
+    steps:
+      - step: send验证码
+        request:
+          method: GET
+          path: /api/v1/account/session/captcha/emailapp/send
+          params: {username: "1003@qq.com"}
+        expect: {status: 200, code: 200}
+        delay: 1.0
+      - step: 错误验证码登录
+        request:
+          method: GET
+          path: /api/v1/account/session/captcha/emailapp/login
+          params: {username: "1003@qq.com", code: "wrong"}
+        expect:
+          code_neq: 200
+          status_any: [200, 400, 401]
+
+  - name: 不存在用户
+    tags: [negative]
+    desc: send+s不存在邮箱登录 → 业务 code != 200
+    setup: none
+    steps:
+      - step: send验证码
+        request:
+          method: GET
+          path: /api/v1/account/session/captcha/emailapp/send
+          params: {username: "nonexist@qq.com"}
+        expect: {status: 200, code: 200}
+        delay: 1.0
+      - step: login
+        request:
+          method: GET
+          path: /api/v1/account/session/captcha/emailapp/login
+          params: {username: "nonexist@qq.com", code: "***"}
+        expect:
+          code_neq: 200
+          status_any: [200, 400, 401]
+
+  # ─── 边界值 ───
+  - name: 账号池边界-最小值1001
+    tags: [boundary]
+    desc: 测试账号池边界 1001
+    setup: none
+    steps:
+      - step: send验证码
+        request: {method: GET, path: /api/v1/account/session/captcha/emailapp/send, params: {username: "1001@qq.com"}}
+        expect: {status: 200, code: 200}
+        delay: 1.0
+      - step: login
+        request: {method: GET, path: /api/v1/account/session/captcha/emailapp/login, params: {username: "1001@qq.com", code: "***"}}
+        expect: {status: 200, code: 200}
+
+  - name: 账号池边界-最大值1099
+    tags: [boundary]
+    desc: 测试账号池边界 1099
+    setup: none
+    steps:
+      - step: send验证码
+        request: {method: GET, path: /api/v1/account/session/captcha/emailapp/send, params: {username: "1099@qq.com"}}
+        expect: {status: 200, code: 200}
+        delay: 1.0
+      - step: login
+        request: {method: GET, path: /api/v1/account/session/captcha/emailapp/login, params: {username: "1099@qq.com", code: "***"}}
+        expect: {status: 200, code: 200}
+
+  - name: 账号池边界-中间值1050
+    tags: [boundary]
+    desc: 测试账号池中间值 1050
+    setup: none
+    steps:
+      - step: send验证码
+        request: {method: GET, path: /api/v1/account/session/captcha/emailapp/send, params: {username: "1050@qq.com"}}
+        expect: {status: 200, code: 200}
+        delay: 1.0
+      - step: login
+        request: {method: GET, path: /api/v1/account/session/captcha/emailapp/login, params: {username: "1050@qq.com", code: "***"}}
+        expect: {status: 200, code: 200}

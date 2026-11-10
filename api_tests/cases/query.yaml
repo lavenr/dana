@@ -1,0 +1,108 @@
+# 房间内查询 — 在线用户/未上麦用户/排行榜/钱包/红包配置
+module: query
+description: >
+  查询类接口。setup=room 时自动进房（在线用户/排行榜等需要在房间内查询）。
+  setup=login 时只需要 token（钱包余额等不需要在房间内）。
+
+cases:
+  # ─── 在线用户 ───
+  - name: 查在线用户-第1页
+    tags: [smoke]
+    desc: 分页查询在线用户，page=1, pageSize=10
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/room/action/onlineUserV3
+      body:
+        ruid: "1101233"
+        needPage: true
+        pageSize: 10
+        page: 1
+        score: ""
+    expect:
+      status: 200
+      code: 200
+      fields:
+        - path: data
+          exists: true
+
+  - name: 查在线用户-第2页
+    tags: []
+    desc: 翻页查在线用户
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/room/action/onlineUserV3
+      body:
+        ruid: "1101233"
+        needPage: true
+        pageSize: 10
+        page: 2
+        score: ""
+    expect:
+      status: 200
+      code: 200
+
+  # ─── 未上麦用户 ───
+  - name: 查未上麦用户
+    tags: []
+    desc: 获取未上麦用户列表（用于邀请上麦面板）
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/room/action/getOnlineUserNotOnMic
+      body:
+        ruid: "1101233"
+        needPage: true
+        pageSize: 30
+        page: 1
+    expect:
+      status: 200
+      code: 200
+      fields:
+        - path: data
+          exists: true
+
+  # ─── 排行榜 ───
+  - name: 查财富排行榜
+    tags: []
+    desc: 按天获取房间财富排行，limit=19
+    setup: room
+    request:
+      method: GET
+      path: /api/v1/props/rank/getWealthRankByDay
+      params:
+        limit: "19"
+        rid: "1101233"
+    expect:
+      status: 200
+      code: 200
+
+  # ─── 钱包余额 ───
+  - name: 查钱包余额
+    tags: [smoke]
+    desc: 获取当前用户金币余额（不需要在房间内）
+    setup: login
+    request:
+      method: GET
+      path: /api/v1/props/userWall/getGoldInfo
+    expect:
+      status: 200
+      code: 200
+      fields:
+        - path: data
+          exists: true
+
+  # ─── 红包配置 ───
+  - name: 查红包配置
+    tags: []
+    desc: 获取房间红包发送配置
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/room/redPacket/getSendRedPacketDesc
+      body:
+        redPacketType: ROOM
+    expect:
+      status: 200
+      code: 200

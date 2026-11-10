@@ -1,0 +1,110 @@
+# 房间生命周期 — 房间列表、进房、退房、心跳
+module: room
+description: >
+  房间生命周期：从浏览房间列表到进入/离开房间 + 心跳保持。
+  setup=login 时自动注入 token（默认），setup=room 时自动进入房间并注册退房清理。
+
+cases:
+  # ─── 房间列表 ───
+  - name: 获取房间列表-首页
+    tags: [smoke]
+    desc: 默认首页 roomList，不传筛选条件
+    setup: login
+    request:
+      method: GET
+      path: /api/v1/room/app/roomList
+      params:
+        page: "1"
+        act: ""
+        labelId: ""
+    expect:
+      status: 200
+      code: 200
+      fields:
+        - path: data
+          exists: true
+
+  - name: 获取房间列表-翻页
+    tags: []
+    desc: 获取第 2 页房间列表，验证分页无异常
+    setup: login
+    request:
+      method: GET
+      path: /api/v1/room/app/roomList
+      params:
+        page: "2"
+        act: ""
+        labelId: ""
+    expect:
+      status: 200
+      code: 200
+
+  # ─── 进房 / 退房 ───
+  - name: 进入房间
+    tags: [smoke]
+    desc: 传入 ruid → 进入成功。结束后自动退房
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/room/action/inRoom
+      body:
+        ruid: "1101233"
+    expect:
+      status: 200
+      code: 200
+
+  - name: 离开房间
+    tags: [smoke]
+    desc: 先进入房间，再调 leaveRoom → 成功退出
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/room/action/leaveRoom
+      body:
+        ruid: "1101233"
+    expect:
+      status: 200
+      code: 200
+
+  # ─── 重复进房异常 ───
+  - name: 重复进入同一房间
+    tags: [negative]
+    desc: 已在房间内，再次调用 inRoom → 预期被拒绝
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/room/action/inRoom
+      body:
+        ruid: "1101233"
+    expect:
+      code_neq: 200
+
+  # ─── 心跳 ───
+  - name: 心跳-无麦位
+    tags: [smoke]
+    desc: 在房间里发心跳，只带 ruid+uid
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/room/action/heartbeat
+      params:
+        ruid: "1101233"
+        uid: "1101233"
+    expect:
+      status: 200
+      code: 200
+
+  - name: 心跳-带麦位
+    tags: []
+    desc: 在房间里发心跳，额外带 mic 参数
+    setup: room
+    request:
+      method: POST
+      path: /api/v1/room/action/heartbeat
+      params:
+        ruid: "1101233"
+        uid: "1101233"
+        mic: "3"
+    expect:
+      status: 200
+      code: 200
