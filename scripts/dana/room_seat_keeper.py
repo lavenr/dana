@@ -9,12 +9,15 @@ room_seat_keeper.py — 进房上麦保活脚本（测试环境专用，方案 A
     2. 逐个用户：进房(inRoom) → 上麦(voice_up)，座位按 1..seatNum 顺序分配，
        自动跳过已占/封麦座位，直到麦位占满或用户用完
     3. 每个上麦成功的用户启动一个心跳线程，每 10s 调 heartbeat 保活不被踢下麦
-    4. 默认保持 30 分钟（--duration 可调），到时或 Ctrl+C 优雅退出并打印统计
+    4. （可选，--chat）每个用户按 --chat-interval 间隔发一条房间公屏消息，
+       走 momentsmessage/userChat/checkMessageWord 接口
+    5. 默认保持 30 分钟（--duration 可调），到时或 Ctrl+C 优雅退出并打印统计
 
 运行示例：
     python3 room_seat_keeper.py --ruid 1101230                          # 标准运行
     python3 room_seat_keeper.py --ruid 1101230 --limit 2 --duration 25  # 冒烟：2 人 25 秒
     python3 room_seat_keeper.py --ruid 1101230 --verbose                # 打印每一次心跳
+    python3 room_seat_keeper.py --ruid 1101230 --chat --chat-interval 60  # 每人每 60s 发一条公屏
 
 为什么是 threading + requests 而不是 asyncio？
     负载估算：30 个用户 × 每 10s 一次心跳 ≈ 3 QPS，对线程模型来说是零压力。
@@ -51,6 +54,7 @@ TOKEN_KEY_PREFIX = "temp_token:"       # Redis 里用户凭证的 key 前缀：t
 PATH_IN_ROOM = "/api/v1/room/action/inRoom"
 PATH_SENDMSG = "/api/v1/room/action/sendmsg"
 PATH_HEARTBEAT = "/api/v1/room/action/heartbeat"
+PATH_CHECK_WORD = "/api/v1/momentsmessage/userChat/checkMessageWord"
 
 # 复刻自 iOS 抓包的静态请求头（与用户无关的部分）
 STATIC_HEADERS = {
@@ -256,6 +260,8 @@ class Stats:
         self.up_fail = 0    # 上麦失败（座位被占/权限等）
         self.hb_ok = 0      # 心跳成功次数
         self.hb_fail = 0    # 心跳失败次数
+        self.chat_ok = 0    # 公屏消息发送成功次数
+        self.chat_fail = 0  # 公屏消息发送失败次数
 
     def add(self, key: str, n: int = 1):
         with self._lock:
@@ -264,7 +270,8 @@ class Stats:
     def snapshot(self) -> dict:
         with self._lock:
             return {k: getattr(self, k) for k in
-                    ("in_ok", "in_fail", "up_ok", "up_fail", "hb_ok", "hb_fail")}
+                    ("in_ok", "in_fail", "up_ok", "up_fail",
+                     "hb_ok", "hb_fail", "chat_ok", "chat_fail")}
 
 
 # ---------------------------------------------------------------------------
@@ -389,6 +396,45 @@ def seed_phase(users: list, args, stats: Stats) -> list:
 
 
 # ---------------------------------------------------------------------------
+# 公屏消息：调敏感词检查接口
+# ---------------------------------------------------------------------------
+def send_public_chat(session: requests.Session, args, user: dict, stats: Stats) -> bool:
+    """
+    给房间公屏发一条消息。
+
+    实测接口：POST /api/v1/momentsmessage/userChat/checkMessageWord
+    请求体：{"messageType":2, "toUserId":"<ruid>:group", "message":<文本>, "type":1}
+        messageType=2 表示房间公屏；toUserId 用 "<房间号>:group" 的固定格式。
+    返回：data.result 是一段加密串（客户端取它走 IM 通道发送），本脚本只负责调通接口。
+
+    注意：该接口会做敏感词校验，命中时返回 code=600051，
+         所以消息内容可通过 --chat-message 配置，默认值选了实测能过的文案。
+    """
+    message = args.chat_message.replace("{uid}", str(user["uid"]))
+    code, msg, data = api_post(
+        session, args.base_url, PATH_CHECK_WORD, user["token"], user["device_id"],
+        payload={
+            "messageType": 2,                  # 2 = 房间公屏
+            "toUserId": f"{args.ruid}:group",
+            "message": message,
+            "type": 1,
+        },
+    )
+    if code == 200:
+        stats.add("chat_ok")
+        if args.verbose:
+            log(f"[公屏] uid={user['uid']} 发送成功 msg={message!r}")
+        return True
+
+    stats.add("chat_fail")
+    if code == 600051:
+        log(f"[公屏] uid={user['uid']} 被敏感词拦截，建议换 --chat-message：{msg}", "WARN")
+    else:
+        log(f"[公屏] uid={user['uid']} 发送失败 code={code} msg={msg}", "WARN")
+    return False
+
+
+# ---------------------------------------------------------------------------
 # 第三步：心跳线程 —— 每个上麦用户一个独立线程
 # ---------------------------------------------------------------------------
 def heartbeat_worker(user: dict, args, stop_event: threading.Event, stats: Stats):
@@ -410,6 +456,8 @@ def heartbeat_worker(user: dict, args, stop_event: threading.Event, stats: Stats
     uid, seat = user["uid"], user["seat"]
     session = requests.Session()
     n = 0
+    # 公屏发送节拍：开启后先等一个 chat_interval 再发，避免刚进房就刷屏
+    next_chat_at = (time.monotonic() + args.chat_interval) if args.chat else None
     try:
         while not stop_event.is_set():
             n += 1
@@ -424,6 +472,10 @@ def heartbeat_worker(user: dict, args, stop_event: threading.Event, stats: Stats
             else:
                 stats.add("hb_fail")
                 log(f"[心跳] uid={uid} seat={seat:>2} 第 {n} 拍失败 code={code} msg={msg}", "WARN")
+            if next_chat_at is not None and time.monotonic() >= next_chat_at:
+                send_public_chat(session, args, user, stats)
+                next_chat_at = time.monotonic() + args.chat_interval
+
             if stop_event.wait(args.interval):   # 被 set() 唤醒 → 返回 True → 退出
                 break
     finally:
@@ -449,6 +501,12 @@ def parse_args():
                    help="保持时长（秒），到时自动退出，Ctrl+C 可随时打断")
     p.add_argument("--interval", type=int, default=10, help="心跳间隔（秒）")
     p.add_argument("--verbose", action="store_true", help="打印每一次成功心跳")
+    p.add_argument("--chat", action="store_true",
+                   help="开启房间公屏发消息（默认关闭）")
+    p.add_argument("--chat-interval", type=int, default=300,
+                   help="每个用户发公屏的间隔（秒），仅在 --chat 时生效")
+    p.add_argument("--chat-message", default="Good evening",
+                   help="公屏消息内容，可用 {uid} 占位；注意服务端有敏感词校验")
     return p.parse_args()
 
 
@@ -457,6 +515,8 @@ def main():
     stats = Stats()
     log(f"目标房间 ruid={args.ruid} | 服务端 {args.base_url} | "
         f"心跳间隔 {args.interval}s | 保持 {args.duration}s")
+    if args.chat:
+        log(f"公屏消息已开启：每 {args.chat_interval}s 一条，内容 {args.chat_message!r}")
 
     # --- 取用户 ---
     users = fetch_users(args.redis_host, args.redis_port, args.limit)
@@ -513,6 +573,8 @@ def main():
     log(f"运行时长 {ran:.0f}s | 用户尝试 {len(users)} | 进房 OK {s['in_ok']} / 失败 {s['in_fail']}")
     log(f"上麦 OK {s['up_ok']} / 失败 {s['up_fail']}（在麦名单见上方种子阶段日志）")
     log(f"心跳累计 OK {s['hb_ok']} / 失败 {s['hb_fail']}")
+    if args.chat:
+        log(f"公屏消息 OK {s['chat_ok']} / 失败 {s['chat_fail']}")
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ Redis 访问方式统一为**原始 socket 手写 RESP 协议**，不需要装 `
 
 | 脚本 | 用途 | 关键参数 | 前置条件 |
 |---|---|---|---|
-| `room_seat_keeper.py` | 进房上麦保活。SCAN Redis 取前 N 个用户，进房+上麦+心跳 | `--ruid 1101230` `--limit 2` `--duration 25` `--verbose` | Redis + 房间 |
+| `room_seat_keeper.py` | 进房上麦保活。SCAN Redis 取前 N 个用户，进房+上麦+心跳；可选发房间公屏消息 | `--ruid 1101230` `--limit 2` `--duration 25` `--verbose` `--chat` `--chat-interval 60` `--chat-message "Good evening"` | Redis + 房间 |
 | `uid_seat_keeper.py` | 指定 UID 上麦保活（按脚本顶部 `UID_LIST`） | `--duration 25` `--dry-run` | Redis + 房间 |
 | `room_gift_sender.py` | 麦上全员互送礼（`PROPID=61466` `GIFT_NUM=77`） | `--ruid 1101236` `--limit 1` `--dry-run` | 房间已有人上麦 |
 | `room_gift_sender_propid61456.py` | 同上，参数不同（`PROPID=61456` `GIFT_NUM=1`）⚠️ 见下方说明 | 同上 | 同上 |
@@ -27,6 +27,49 @@ Redis 访问方式统一为**原始 socket 手写 RESP 协议**，不需要装 `
 | `batch_concern.py` | 批量关注 / 取关同一目标用户 | `--limit 5` `--dry-run` | Redis |
 | `refund_api_test.py` | 退款接口 `POST /payment/payout/apply/test/refund/{orderNo}` | `DRY_RUN=1` | 仅标准库 urllib |
 | `refund_api_test.sh` | 同上，Bash 版 | — | curl |
+
+### `room_seat_keeper` 的公屏消息（`--chat`）
+
+2026-11-23 新增。开启后，每个上麦用户会在自己的心跳线程里按固定间隔发一条房间公屏消息。
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `--chat` | 关闭 | 开启公屏发消息 |
+| `--chat-interval` | `300` | 每个用户发一条的间隔（秒）；进房后先等一个间隔再发，避免刚进来就刷屏 |
+| `--chat-message` | `Good evening` | 消息内容，支持 `{uid}` 占位（如 `"Good evening from {uid}"`） |
+
+```bash
+# 只保活，不发消息（行为与之前一致）
+python3 room_seat_keeper.py --ruid 1101230
+
+# 保活 + 每人每 60 秒发一条公屏
+python3 room_seat_keeper.py --ruid 1101230 --chat --chat-interval 60
+
+# 自定义文案，{uid} 会被替换成当前用户
+python3 room_seat_keeper.py --ruid 1101230 --chat --chat-message "Good evening from {uid}"
+```
+
+**请求细节**（来自 `房间公屏发消息.har`）：
+
+```
+POST /api/v1/momentsmessage/userChat/checkMessageWord
+{"messageType":2, "toUserId":"<房间号>:group", "message":"<文本>", "type":1}
+→ data.result 是一段加密串
+```
+
+- `messageType=2` 表示房间公屏；`toUserId` 固定为 `"<ruid>:group"`
+- 汇总里会多一行 `公屏消息 OK / 失败`
+
+**⚠️ 两个注意事项**
+
+1. **敏感词校验**：命中时返回 `code=600051`。实测 `Good evening`、`Nice room`、`测试公屏消息` 能过；
+   `Hello`、`Hello everyone`、`Welcome to the room`、`123456` 会被判敏感词。
+   脚本遇到 600051 只打 WARN 不中断，换 `--chat-message` 即可。
+2. **这个接口只做敏感词校验，不是最终投递**。实测发送返回 200 后，
+   房间的 `inRoom.chatMsgList` 仍为 0 条——真正的公屏投递走 IM 通道（需要 `result` 加密串）。
+   如果目的是"让消息真的出现在公屏"，还需要 IM 协议支持，当前脚本只保证接口调通。
+
+---
 
 ### ⚠️ 需要你确认：`room_gift_sender` 两个版本
 
