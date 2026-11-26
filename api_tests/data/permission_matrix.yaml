@@ -1,0 +1,85 @@
+# permission_matrix.yaml — 权限矩阵：角色 × 动作
+#
+# 依据 2026-11-11 探针实测（详见 docs/02-P0接口契约表.md 9.1）
+#   expect: ok      → 动作应成功
+#   expect: denied  → 动作应被拒绝，可指定业务码（code 为 null 表示只校验 msg）
+#
+# 角色枚举：1=普通用户 2=房间管理员 3=房间超管 4=房间成员 9=房主
+
+accounts:
+  owner: "1001@qq.com"
+  normal: "1002@qq.com"
+  victim: "1005@qq.com"
+
+cases:
+  # ── 普通用户 ──────────────────────────────────────────
+  - role: "1"
+    action: take_mic
+    expect: ok
+
+  - role: "1"
+    action: mute_seat
+    expect: denied
+    code: 8004
+
+  - role: "1"
+    action: block_seat
+    expect: denied
+    code: 8000
+
+  - role: "1"
+    action: switch_mode
+    expect: denied
+    code: 8004
+
+  - role: "1"
+    action: kick_user
+    target: owner
+    expect: denied
+
+  # ── 房间管理员 ────────────────────────────────────────
+  - role: "2"
+    action: take_mic
+    expect: ok
+
+  - role: "2"
+    action: mute_seat
+    expect: ok
+
+  - role: "2"
+    action: block_seat
+    expect: ok
+
+  - role: "2"
+    action: switch_mode
+    expect: denied
+    code: 8004
+
+  - role: "2"
+    action: set_admin
+    target: owner
+    expect: denied
+    code: 8107
+
+  - role: "2"
+    action: kick_user
+    target: owner
+    expect: denied
+
+  # ── 房主 ──────────────────────────────────────────────
+  - role: "9"
+    action: switch_mode
+    expect: ok
+
+  - role: "9"
+    action: kick_user
+    target: victim
+    expect: ok
+
+  - role: "9"
+    action: mute_seat
+    expect: ok
+
+  - role: "9"
+    action: block_seat
+    expect: ok

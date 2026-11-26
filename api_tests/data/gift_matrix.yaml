@@ -1,0 +1,16 @@
+# gift_matrix.yaml — 礼物矩阵：礼物 × 数量 → 金额与扣减
+#
+# 数量只允许 1/7/77/177/777（业务约定）
+# 断言：allCoin == price × num；扣减 == allCoin - ΣwinDiamond
+
+sender: "1001@qq.com"
+receiver: "1002@qq.com"
+
+cases:
+  - {gift: "61019", num: 1,   note: "最便宜礼物"}
+  - {gift: "61019", num: 7,   note: "低价 × 连击数量"}
+  - {gift: "61085", num: 1,   note: "中等价位"}
+  - {gift: "61297", num: 1,   note: "常用测试礼物"}
+  - {gift: "61297", num: 7,   note: "同礼物 ×7"}
+  - {gift: "61145", num: 1,   note: "支持连击的礼物"}
+  - {gift: "61145", num: 77,  note: "大数量"}

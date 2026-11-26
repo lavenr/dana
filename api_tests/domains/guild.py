@@ -1,0 +1,170 @@
+"""guild.py — 公会域（GD-01 ~ GD-15）。
+
+公会与家族是两套体系：公会涉及工资、提成、提现；家族更像群聊。
+
+三个核心概念（别混）：
+    钻石流水  房间收礼折算的钻石，是工资/提成的计算基数
+    金币      可兑换美元的资产
+    美元      工资、提成、提现金额
+
+档位规则：**取档**，落到哪一档就取该档的固定值，不做等比折算。
+    ⚠️ 主播工资档位与提现档位是**两份独立配置**，只是当前数值相同。
+
+金额单位：薪资页里的 ``cleanCoin`` / ``giftFlowTotal`` 是「金币 ×100」的量级，
+    与其他接口的 ``coinTotal`` 不同源；断言时保持原值，不要除以 100。
+
+资金类接口（兑换、提现）风险高，测试默认不调用。
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from clients import DanaClient
+
+# 实测：薪资/结算类接口目前只暴露 halfMonth 这一条路径，
+# 传 month 会 404（即使公会的 settleType 是 MONTH）。所以统一走 halfMonth。
+SETTLE_PATH = {"HALF_MONTH": "halfMonth", "MONTH": "halfMonth"}
+
+
+class GuildDomain:
+    def __init__(self, client: DanaClient):
+        self.c = client
+
+    # ── 基础信息 ────────────────────────────────────────
+    def is_anchor(self, uid: str | None = None) -> bool:
+        """GD-01：是否主播。``uid`` 必填，不传默认当前账号。"""
+        return bool(self.c.get("/api/v1/guild/anchor/is-anchor",
+                               params={"uid": str(uid or self.c.uid)}).data)
+
+    def info(self) -> dict:
+        """GD-02：公会信息（guildId/settleType/myGuildRole 等）。"""
+        return self.c.get("/api/v1/guild/info/v1/app/getGuildInfo").data or {}
+
+    # ── 档位 ────────────────────────────────────────────
+    def anchor_salary_tiers(self, settle_type: str = "HALF_MONTH",
+                            date: str | None = None) -> list:
+        """GD-03：主播工资档位（flowTotal → salary 美元）。"""
+        return self.c.get(
+            f"/api/v1/guild/salary/v2/getGuildCoinSalaryConfigs/"
+            f"{self._seg(settle_type)}/{self._date(date)}").data or []
+
+    def master_salary_tiers(self, settle_type: str = "HALF_MONTH",
+                            date: str | None = None) -> list:
+        """GD-04：会长提成档位（主播钻石收入 → 提成美元）。"""
+        return self.c.get(
+            f"/api/v1/guild/salary/v2/getMasterSalaryConfigByMonth/"
+            f"{self._seg(settle_type)}/{self._date(date)}").data or []
+
+    def gift_flow_tiers(self, settle_type: str = "HALF_MONTH",
+                        date: str | None = None) -> list:
+        """GD-05：礼物流水返币档位（flowTotal → reward 金币，次日发放）。"""
+        return self.c.get(
+            f"/api/v1/guild/salary/v2/getGuildGiftFlowSalaryConfigs/"
+            f"{self._seg(settle_type)}/{self._date(date)}").data or []
+
+    # ── 结算页 ──────────────────────────────────────────
+    def settlement_page(self, uid: str, guild_id: str | None = None,
+                        settle_type: str | None = None,
+                        date: str | None = None) -> dict:
+        """GD-06：结算汇总页。
+
+        ``guild_id`` / ``settle_type`` 不传时自动从 GD-02 取当前账号的公会信息。
+        """
+        info = self.info() if (guild_id is None or settle_type is None) else {}
+        gid = guild_id or info.get("guildId")
+        settle = settle_type or info.get("settleType")
+        if not gid or not settle:
+            return {}
+        return self.c.get(
+            f"/api/v1/guild/salary/v2/getGuildPage/{self._seg(settle)}/"
+            f"{gid}/{self._date(date)}/{uid}").data or {}
+
+    def day_coin_reward(self, uid: str | None = None,
+                        start: str | int | None = None,
+                        end: str | int | None = None) -> list:
+        """GD-07：日流水分档。
+
+        ``uid`` / ``start`` / ``end`` 均为必填；日期格式 ``YYYYMMDD``（整数）。
+        不传时默认查当天。
+        """
+        today = datetime.now().strftime("%Y%m%d")
+        return self.c.get("/api/v1/guild/info/getDayCoinReward", params={
+            "uid": str(uid or self.c.uid),
+            "start": int(start or today),
+            "end": int(end or today),
+        }).data or []
+
+    # ── 提现 ────────────────────────────────────────────
+    def withdraw_center(self) -> dict:
+        """GD-08：提现中心（coinTotal 钻石流水 / coinDollarTotal 已兑换美元）。"""
+        return self.c.post("/api/v1/guild/withdraw/getUserWithdrawCenter", body={}).data or {}
+
+    def coin_dollar_tiers(self) -> dict:
+        """GD-09：金币兑美元档位（coins → dollar）。"""
+        return self.c.post("/api/v1/guild/withdraw/getCoinDollarPageInfo", body={}).data or {}
+
+    def guild_commission_desc(self, page: int = 1, page_size: int = 10) -> list:
+        """GD-11：公会提现流水。"""
+        return self.c.post("/api/v1/guild/withdraw/getGuildCommissionDescList",
+                           body={"page": page, "pageSize": page_size}).data or []
+
+    def member_commission_list(self, page: int = 1, page_size: int = 100) -> list:
+        """GD-12：成员佣金列表（commissionTotal/withdrawNum/commissionRemaining）。"""
+        return self.c.post("/api/v1/guild/withdraw/getGuildMemberCommissionDescList",
+                           body={"page": page, "pageSize": page_size}).data or []
+
+    def withdraw_records(self, page: int = 1, page_size: int = 20) -> list:
+        """GD-14：提现记录。"""
+        return self.c.post("/api/v1/guild/withdraw/getUserWithdrawRecordList",
+                           body={"page": page, "pageSize": page_size}).data or []
+
+    def payment_method(self) -> dict:
+        """GD-15：提现方式（未配置时字段为 null）。"""
+        return self.c.post("/api/v1/guild/withdraw/getPaymentMethod", body={}).data or {}
+
+    # ── 资金操作（高风险，测试默认不调用）────────────────
+    def exchange_coin_dollar(self, coins: int, dollar: str) -> None:
+        """GD-10：金币兑美元。⚠️ 真实资金操作。"""
+        self.c.post("/api/v1/guild/withdraw/exchangeCoinDollar",
+                    body={"coins": int(coins), "coinDollar": str(dollar)})
+
+    def withdraw_commission(self, members: list[dict]) -> None:
+        """GD-13：提取佣金。⚠️ 真实资金操作。
+
+        :param members: [{"memberId": "1101289", "withdrawNum": "22"}]
+        """
+        self.c.post("/api/v1/guild/withdraw/withdrawGuildCommission",
+                    body={"memberReqList": members})
+
+    # ── 工具 ────────────────────────────────────────────
+    @staticmethod
+    def _seg(settle_type: str) -> str:
+        seg = SETTLE_PATH.get(str(settle_type).upper())
+        if not seg:
+            raise ValueError(f"settle_type 只能是 {list(SETTLE_PATH)}，收到 {settle_type}")
+        return seg
+
+    @staticmethod
+    def _date(date: str | None) -> str:
+        return date or datetime.now().strftime("%Y%m%d")
+
+    @staticmethod
+    def pick_tier(tiers: list, value: float, key: str = "flowTotal") -> tuple[int, dict | None]:
+        """按「取档」规则挑选档位，返回 ``(档位序号 1-based, 档位对象)``。
+
+        规则：value >= 档位门槛即命中，取不超过 value 的最大档；低于最低档返回 ``(0, None)``。
+        """
+        chosen: tuple[int, dict | None] = (0, None)
+        for idx, tier in enumerate(sorted(tiers, key=lambda x: x[key]), start=1):
+            if value >= tier[key]:
+                chosen = (idx, tier)
+            else:
+                break
+        return chosen
+
+    @classmethod
+    def salary_for(cls, flow: float, tiers: list, key: str = "salary") -> float:
+        """按档位取薪水/奖励值；未达最低档返回 0。"""
+        _, tier = cls.pick_tier(tiers, flow)
+        return float(tier[key]) if tier else 0.0
