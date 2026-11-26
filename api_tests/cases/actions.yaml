@@ -1,4 +1,4 @@
-# 房间内写操作 — 送礼/红包/布局/背景
+# actions.yaml — 房间内写操作 — 送礼/红包/布局/背景
 module: actions
 description: >
   写操作模块。送礼依赖上麦状态（setup=mic）。红包/布局/背景只需要进房即可（setup=room）。

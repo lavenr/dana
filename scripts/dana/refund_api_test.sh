@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# refund_api_test.sh — 退款测试接口调用脚本（Bash 版，支持 DRY_RUN 试跑）
 # =============================================================================
 # 退款测试接口调用脚本
 # 接口: POST /payment/payout/apply/test/refund/{orderNo}

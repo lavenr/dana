@@ -1,4 +1,4 @@
-"""房间生命周期测试 — 房间列表、进房、退房、心跳"""
+"""test_room_lifecycle.py — 房间生命周期测试 — 房间列表、进房、退房、心跳"""
 
 import time
 import pytest

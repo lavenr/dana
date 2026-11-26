@@ -1,4 +1,4 @@
-# 麦位操作 — 上麦/下麦/锁麦/禁麦/开麦/关麦/邀请/踢人
+# mic.yaml — 麦位操作 — 上麦/下麦/锁麦/禁麦/开麦/关麦/邀请/踢人
 module: mic
 description: >
   麦位操作模块。setup=room → 自动进房，setup=mic → 自动进房+上麦(seat=3)。

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-export_temp_token.py
+export_temp_token.py — 从 ARDM 的 Redis 连接批量导出 temp_token 到本地 txt。
 =====================
 从 ARDM(Another Redis Desktop Manager) 的 Redis 连接中，批量导出匹配
 "*temp_token*" 的 key，保存到本地文稿 da_token.txt。

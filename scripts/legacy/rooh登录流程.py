@@ -1,4 +1,14 @@
-# rooh_registration.py
+"""rooh登录流程.py — Rooh Live 测试环境的注册/登录流程脚本（历史遗留）。
+
+用途：
+    批量生成随机账号，走 Rooh Live 的注册与登录接口，拿到 token 后交给
+    token_manager 统一管理（供其他脚本取用）。
+
+说明：
+    这是从早期项目带过来的遗留代码，接口域名是 https://test-api.roohlive.com，
+    与当前 dana 测试环境无关，仅作参考保留，勿在 dana 用例里引用。
+"""
+
 import requests
 import random
 import string

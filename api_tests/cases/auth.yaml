@@ -1,4 +1,4 @@
-# 认证模块 — send 获取验证码 → login 登录
+# auth.yaml — 认证模块 — send 获取验证码 → login 登录
 module: auth
 description: >
   认证流程是两步骤：

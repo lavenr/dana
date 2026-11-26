@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Python 函数练习 1-4：答案 + 冒烟测试
+函数练习_答案.py — Python 函数练习 1-4：答案 + 冒烟测试
 运行：python3 function_exercises.py
 """
 

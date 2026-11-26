@@ -1,4 +1,4 @@
-# 冒烟测试 — 房主核心链路端到端
+# smoke.yaml — 冒烟测试 — 房主核心链路端到端
 module: smoke
 description: >
   冒烟测试：13 步走通房主全部核心操作。

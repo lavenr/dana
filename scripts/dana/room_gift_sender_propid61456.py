@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-room_gift_sender.py — 麦上全员互送礼脚本（测试环境专用）
+room_gift_sender_propid61456.py — 麦上全员互送礼脚本（PROPID=61456 变体，测试环境专用）
 
 配合 room_seat_keeper.py 使用：先让用户上麦，再跑本脚本给麦上用户送礼物。
 

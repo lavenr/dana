@@ -1,1 +1,1 @@
-# utils package
+# utils 包：存放通用辅助函数（构造请求头、断言封装等），供 api_tests 下的用例复用。

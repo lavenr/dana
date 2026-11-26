@@ -1,4 +1,4 @@
-"""工具函数 — 签名、请求头、公共断言"""
+"""helpers.py — 工具函数 — 签名、请求头、公共断言"""
 
 import hashlib
 import random

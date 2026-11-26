@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-退款测试接口调用脚本 (Python 版)
+refund_api_test.py — 退款测试接口调用脚本（Python 版，支持 DRY_RUN 试跑）
 接口: POST /payment/payout/apply/test/refund/{orderNo}
 
 用法:

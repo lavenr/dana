@@ -1,4 +1,4 @@
-"""全局 Fixture 与清理策略。
+"""conftest.py — 全局 Fixture 与清理策略。
 
 清理策略（防数据污染）：
 1. 每个用例结束后自动清理自身创建的资源（addfinalizer 模式）

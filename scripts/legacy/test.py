@@ -1,3 +1,7 @@
+"""test.py — 大模型调用学习示例（dashscope 对话 + langchain 天气工具），不是测试用例。
+
+文件名的 test 是历史命名，内容与 Dana 测试无关；保留仅为留档，勿当用例运行。
+"""
 import json
 import os
 import dashscope

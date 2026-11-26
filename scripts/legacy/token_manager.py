@@ -1,4 +1,4 @@
-"""管理token的读写"""
+"""token_manager.py — 管理token的读写"""
 # token_manager.py
 import json
 import os
