@@ -18,12 +18,20 @@ from __future__ import annotations
 
 import pytest
 
-from clients import BusinessError
+from clients import BusinessError, DanaClient
 from domains import AgentDomain
 from support import ZoneDirectory, query
 
 USD = 23000
-SAME_GROUP_TARGET = "1004@qq.com"   # PK → en 组，与代理注册国 AG(en) 同组
+
+# 可用账号 uid ↔ 邮箱（测试环境账号国家随时会被改，目标必须动态选）
+UID_EMAIL = {
+    "1101229": "1001@qq.com",
+    "1101230": "1002@qq.com",
+    "1101235": "1004@qq.com",
+    "1101239": "1006@qq.com",
+    "1101530": "1099@qq.com",
+}
 
 
 def _record_count(obtain_id: str) -> int:
@@ -41,19 +49,45 @@ def _record_count(obtain_id: str) -> int:
 
 
 @pytest.mark.action
-def test_transfer_same_group(agent, fourth):
+def test_transfer_same_group(agent):
     """同组转账成功：代理 -23000，目标 +23000，并生成订单。"""
-    a = AgentDomain(agent)
-    t = AgentDomain(fourth)
+    target_uid = _find_same_group_target(agent.uid)
+    if not target_uid:
+        pytest.skip("当前没有与代理同国家组的普通账号，无法构造同组转账")
 
-    a_before, t_before = a.diamond(), t.diamond()
-    count_before = _record_count(fourth.uid)
+    target = DanaClient(UID_EMAIL[target_uid])
+    target.login()
+    try:
+        a = AgentDomain(agent)
+        t = AgentDomain(target)
 
-    assert a.sell_diamond(USD, fourth.uid) is True
+        a_before, t_before = a.diamond(), t.diamond()
+        count_before = _record_count(target_uid)
 
-    assert a.diamond() == a_before - USD, "代理钻石未按 23000 扣减"
-    assert t.diamond() == t_before + USD, "目标用户钻石未按 23000 增加"
-    assert _record_count(fourth.uid) == count_before + 1, "未生成充值订单"
+        assert a.sell_diamond(USD, target_uid) is True
+
+        assert a.diamond() == a_before - USD, "代理钻石未按 23000 扣减"
+        assert t.diamond() == t_before + USD, "目标用户钻石未按 23000 增加"
+        assert _record_count(target_uid) == count_before + 1, "未生成充值订单"
+    finally:
+        target.close()
+
+
+def _is_agent(uid: str) -> bool:
+    rows = query("select 1 from user_coin_merchant where uid=%s limit 1", (str(uid),))
+    return bool(rows)
+
+
+def _find_same_group_target(agent_uid: str) -> str | None:
+    """找一个"非代理、且国家组与代理注册国相同"的账号。"""
+    z = ZoneDirectory()
+    merchant_group = z.merchant_group(agent_uid)
+    for uid in UID_EMAIL:
+        if uid == str(agent_uid) or _is_agent(uid):
+            continue
+        if z.group_of(z.user_country(uid)) == merchant_group:
+            return uid
+    return None
 
 
 def _find_cross_group_target(agent_uid: str) -> str | None:
@@ -134,11 +168,11 @@ def test_zone_groups_from_config(agent):
     assert z.same_group("SA", "PK") is False
 
     a = AgentDomain(agent)
-    assert a.merchant_country() == "AG"
-    assert a.merchant_group() == "en"
+    assert a.merchant_country() == ZoneDirectory.merchant_country(agent.uid)
+    assert a.merchant_group() == z.group_of(a.merchant_country())
 
     # 预判结果必须与实际国家组一致（账号国家会被改动，不写死）
     z = ZoneDirectory()
-    target = "1101235"
-    expected = z.same_group(a.merchant_country(), z.user_country(target))
-    assert a.can_transfer_to(target) is expected
+    for target in UID_EMAIL:
+        expected = z.same_group(a.merchant_country(), z.user_country(target))
+        assert a.can_transfer_to(target) is expected, target
