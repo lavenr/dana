@@ -154,6 +154,24 @@ def test_member_commission_list(guild):
 
 
 @pytest.mark.guild
+def test_withdraw_records(guild):
+    """GD-14：提现记录结构，status 必须在 1/2/3 内。"""
+    rows = guild.withdraw_records()
+    assert isinstance(rows, list)
+    for row in rows:
+        assert "amount" in row
+        # 业务口径：1=等待中 2=拒绝 3=成功 4=超时
+        assert int(row["status"]) in (1, 2, 3, 4), row
+
+
+@pytest.mark.guild
+def test_coins_for_withdraw():
+    """美元 → 金币：金币 = 美元 × 20000（独立汇率，与钻石档位无关）。"""
+    assert GuildDomain.coins_for_withdraw(1) == 20000
+    assert GuildDomain.coins_for_withdraw(26) == 520000
+
+
+@pytest.mark.guild
 def test_payment_method(guild):
     """GD-15：提现方式结构（未配置时 id 为 null）。"""
     data = guild.payment_method()

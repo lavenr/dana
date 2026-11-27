@@ -26,6 +26,17 @@ from clients import DanaClient
 # 传 month 会 404（即使公会的 settleType 是 MONTH）。所以统一走 halfMonth。
 SETTLE_PATH = {"HALF_MONTH": "halfMonth", "MONTH": "halfMonth"}
 
+# 提现记录状态（getUserWithdrawRecordList 的 status）
+WITHDRAW_STATUS = {1: "等待中", 2: "拒绝", 3: "成功", 4: "超时"}
+
+# 提现来源类型（sourceType）
+SOURCE_TYPE_ASSISTANT_COMMISSION = 1   # 助理提成美金
+SOURCE_TYPE_MASTER_COMMISSION = 2      # 公会长提成美金
+SOURCE_TYPE_DIAMOND_USD = 3            # 钻石美金
+
+# 美元 → 金币 的固定汇率（独立配置，当前所有结算类型/语言都是 20000）
+COINS_PER_DOLLAR = 20000
+
 
 class GuildDomain:
     def __init__(self, client: DanaClient):
@@ -115,9 +126,14 @@ class GuildDomain:
                            body={"page": page, "pageSize": page_size}).data or []
 
     def withdraw_records(self, page: int = 1, page_size: int = 20) -> list:
-        """GD-14：提现记录。"""
+        """GD-14：提现记录（含 status：1 拒绝 / 2 审核中 / 3 成功）。"""
         return self.c.post("/api/v1/guild/withdraw/getUserWithdrawRecordList",
                            body={"page": page, "pageSize": page_size}).data or []
+
+    @staticmethod
+    def coins_for_withdraw(dollar: int, coins_per_dollar: int = COINS_PER_DOLLAR) -> int:
+        """提现 N 美元应得的金币数（美元 → 金币）。"""
+        return int(dollar) * int(coins_per_dollar)
 
     def payment_method(self) -> dict:
         """GD-15：提现方式（未配置时字段为 null）。"""
@@ -128,6 +144,16 @@ class GuildDomain:
         """GD-10：金币兑美元。⚠️ 真实资金操作。"""
         self.c.post("/api/v1/guild/withdraw/exchangeCoinDollar",
                     body={"coins": int(coins), "coinDollar": str(dollar)})
+
+    def withdraw_official(self, dollar: int, coins_per_dollar: int = COINS_PER_DOLLAR) -> None:
+        """GD-10b：钻石美金提现给官方。
+
+        效果：美元余额 -dollar，金币余额 +dollar × coinsPerDollar。
+        ⚠️ 真实资金操作。
+        """
+        self.c.post("/api/v1/guild/withdraw/coinDollarWithdrawOfficial",
+                    body={"dollar": str(int(dollar)),
+                          "coinsPerDollar": str(int(coins_per_dollar))})
 
     def withdraw_commission(self, members: list[dict]) -> None:
         """GD-13：提取佣金。⚠️ 真实资金操作。

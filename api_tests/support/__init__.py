@@ -3,6 +3,7 @@
 from .db import query, scalar
 from .zones import ZoneDirectory
 from .diwali_redis import DiwaliRedis
+from .withdraw_config import WithdrawConfig
 from . import user_profile
 
-__all__ = ["query", "scalar", "ZoneDirectory", "DiwaliRedis", "user_profile"]
+__all__ = ["query", "scalar", "ZoneDirectory", "DiwaliRedis", "WithdrawConfig", "user_profile"]
