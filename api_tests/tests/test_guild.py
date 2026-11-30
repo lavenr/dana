@@ -55,12 +55,15 @@ def test_anchor_salary_tiers(guild, guild_info):
 
 @pytest.mark.guild
 def test_master_salary_tiers(guild, guild_info):
-    """GD-04：会长提成档位升序，首档 0.5。"""
+    """GD-04：会长提成档位升序；半月结首档 0.5，月结首档 2。"""
     tiers = guild.master_salary_tiers(guild_info["settleType"])
     assert tiers, "会长提成档位为空"
     flows = [int(t["flowTotal"]) for t in tiers]
     assert flows == sorted(flows)
-    assert float(tiers[0]["salary"]) == 0.5, tiers[0]
+    assert float(tiers[0]["salary"]) > 0
+
+    expected_first = 0.5 if str(guild_info["settleType"]).upper() == "HALF_MONTH" else 2.0
+    assert float(tiers[0]["salary"]) == expected_first, tiers[0]
 
 
 @pytest.mark.guild

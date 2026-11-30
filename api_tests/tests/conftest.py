@@ -51,6 +51,16 @@ def _clean_test_room(owner):
         except Exception:  # noqa: BLE001 - 清理失败不影响用例
             pass
 
+    # 清掉占着麦位的外部账号（手工调试常留下），否则 sit() 会报 "already someone on this mic"
+    try:
+        state = room.enter(rid)
+        for user in state.get("soundList") or []:
+            uid = str(user.get("uid"))
+            if uid and uid != str(owner.uid):
+                mic.kick(rid, uid)
+    except Exception:  # noqa: BLE001
+        pass
+
 
 @pytest.fixture(scope="session")
 def owner() -> DanaClient:

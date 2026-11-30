@@ -24,13 +24,16 @@ from clients import DanaClient
 
 # 结算类型是公会属性，三种是独立公会：
 #   MONTH（月结）/ HALF_MONTH（半月结）/ WEEK（周结）
-# 后台可切换类型，切换会清除该公会当前数据。
+# 后台可切换类型，切换只清除当前结算周期数据。
 #
-# 实测路径支持情况：
-#   week      ✅ 200
-#   halfMonth ✅ 200
-#   month     ❌ 404（即使公会 settleType=MONTH，疑似接口缺失，暂用 halfMonth 兜底）
-SETTLE_PATH = {"WEEK": "week", "HALF_MONTH": "halfMonth", "MONTH": "halfMonth"}
+# 实测三种路径的 URL 形状**不一样**（月结没有 settle 段）：
+#   MONTH       /salary/v2/getGuildCoinSalaryConfigs/{yyyyMM}
+#               /salary/v2/getGuildPage/{guildId}/{yyyyMM}/{uid}
+#   HALF_MONTH  /salary/v2/getGuildCoinSalaryConfigs/halfMonth/{yyyyMMdd}
+#               /salary/v2/getGuildPage/halfMonth/{guildId}/{yyyyMMdd}/{uid}
+#   WEEK        /salary/v2/getGuildCoinSalaryConfigs/week/{yyyyMMdd}
+#               /salary/v2/getGuildPage/week/{guildId}/{yyyyMMdd}/{uid}
+SETTLE_SEGMENT = {"MONTH": "", "HALF_MONTH": "halfMonth", "WEEK": "week"}
 
 # 提现记录状态（getUserWithdrawRecordList 的 status）
 WITHDRAW_STATUS = {1: "等待中", 2: "拒绝", 3: "成功", 4: "超时"}
@@ -62,23 +65,20 @@ class GuildDomain:
     def anchor_salary_tiers(self, settle_type: str = "HALF_MONTH",
                             date: str | None = None) -> list:
         """GD-03：主播工资档位（flowTotal → salary 美元）。"""
-        return self.c.get(
-            f"/api/v1/guild/salary/v2/getGuildCoinSalaryConfigs/"
-            f"{self._seg(settle_type)}/{self._date(date)}").data or []
+        return self.c.get(self._config_path("getGuildCoinSalaryConfigs",
+                                            settle_type, date)).data or []
 
     def master_salary_tiers(self, settle_type: str = "HALF_MONTH",
                             date: str | None = None) -> list:
         """GD-04：会长提成档位（主播钻石收入 → 提成美元）。"""
-        return self.c.get(
-            f"/api/v1/guild/salary/v2/getMasterSalaryConfigByMonth/"
-            f"{self._seg(settle_type)}/{self._date(date)}").data or []
+        return self.c.get(self._config_path("getMasterSalaryConfigByMonth",
+                                            settle_type, date)).data or []
 
     def gift_flow_tiers(self, settle_type: str = "HALF_MONTH",
                         date: str | None = None) -> list:
         """GD-05：礼物流水返币档位（flowTotal → reward 金币，次日发放）。"""
-        return self.c.get(
-            f"/api/v1/guild/salary/v2/getGuildGiftFlowSalaryConfigs/"
-            f"{self._seg(settle_type)}/{self._date(date)}").data or []
+        return self.c.get(self._config_path("getGuildGiftFlowSalaryConfigs",
+                                            settle_type, date)).data or []
 
     # ── 结算页 ──────────────────────────────────────────
     def settlement_page(self, uid: str, guild_id: str | None = None,
@@ -93,9 +93,10 @@ class GuildDomain:
         settle = settle_type or info.get("settleType")
         if not gid or not settle:
             return {}
-        return self.c.get(
-            f"/api/v1/guild/salary/v2/getGuildPage/{self._seg(settle)}/"
-            f"{gid}/{self._date(date)}/{uid}").data or {}
+        segment = self._seg(settle)
+        prefix = f"/api/v1/guild/salary/v2/getGuildPage/{segment}/" if segment \
+            else "/api/v1/guild/salary/v2/getGuildPage/"
+        return self.c.get(f"{prefix}{gid}/{self._date(date, settle)}/{uid}").data or {}
 
     def day_coin_reward(self, uid: str | None = None,
                         start: str | int | None = None,
@@ -172,14 +173,21 @@ class GuildDomain:
     # ── 工具 ────────────────────────────────────────────
     @staticmethod
     def _seg(settle_type: str) -> str:
-        seg = SETTLE_PATH.get(str(settle_type).upper())
-        if not seg:
-            raise ValueError(f"settle_type 只能是 {list(SETTLE_PATH)}，收到 {settle_type}")
-        return seg
+        settle = str(settle_type).upper()
+        if settle not in SETTLE_SEGMENT:
+            raise ValueError(f"settle_type 只能是 {list(SETTLE_SEGMENT)}，收到 {settle_type}")
+        return SETTLE_SEGMENT[settle]
+
+    def _config_path(self, kind: str, settle_type: str, date: str | None) -> str:
+        segment = self._seg(settle_type)
+        prefix = f"/api/v1/guild/salary/v2/{kind}/" + (f"{segment}/" if segment else "")
+        return f"{prefix}{self._date(date, settle_type)}"
 
     @staticmethod
-    def _date(date: str | None) -> str:
-        return date or datetime.now().strftime("%Y%m%d")
+    def _date(date: str | None, settle_type: str = "HALF_MONTH") -> str:
+        """月结用 yyyyMM，半月结/周结用 yyyyMMdd。"""
+        raw = date or datetime.now().strftime("%Y%m%d")
+        return raw[:6] if str(settle_type).upper() == "MONTH" else raw
 
     @staticmethod
     def pick_tier(tiers: list, value: float, key: str = "flowTotal") -> tuple[int, dict | None]:
