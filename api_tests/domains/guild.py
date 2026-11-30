@@ -46,6 +46,13 @@ SOURCE_TYPE_DIAMOND_USD = 3            # 钻石美金
 # 美元 → 金币 的固定汇率（独立配置，当前所有结算类型/语言都是 20000）
 COINS_PER_DOLLAR = 20000
 
+# 提现记录筛选（getUserWithdrawRecordList 的入参 sourceType）
+# ⚠️ 入参枚举与返回枚举**不是同一套**：
+#   入参 1 → 返回 3（钻石美金，含「提官方」和「钻石美金→代理」）
+#   入参 2 → 返回 2（公会长提成→代理）
+RECORD_FILTER_DIAMOND_USD = 1
+RECORD_FILTER_MASTER_COMMISSION = 2
+
 
 class GuildDomain:
     def __init__(self, client: DanaClient):
@@ -132,10 +139,29 @@ class GuildDomain:
         return self.c.post("/api/v1/guild/withdraw/getGuildMemberCommissionDescList",
                            body={"page": page, "pageSize": page_size}).data or []
 
-    def withdraw_records(self, page: int = 1, page_size: int = 20) -> list:
-        """GD-14：提现记录（含 status：1 拒绝 / 2 审核中 / 3 成功）。"""
+    def withdraw_records(self, page: int = 1, page_size: int = 20,
+                         source_type: int | None = None) -> list:
+        """GD-14：提现记录。
+
+        :param source_type: 入参枚举 1=钻石美金（官方 + 钻石美金→代理）、
+            2=公会长提成；不传返回全部。注意返回里钻石美金是 ``sourceType=3``。
+        :return: 裸数组（无 total / 分页字段），按 createTime 倒序。
+        """
+        body: dict = {"page": page, "pageSize": page_size}
+        if source_type is not None:
+            body["sourceType"] = int(source_type)
         return self.c.post("/api/v1/guild/withdraw/getUserWithdrawRecordList",
-                           body={"page": page, "pageSize": page_size}).data or []
+                           body=body).data or []
+
+    def official_page_info(self) -> dict:
+        """GD-10c：提现给官方的汇率页（coinsPerDollar，当前 20000）。"""
+        return self.c.post("/api/v1/guild/withdraw/getCoinDollarWithdrawOfficialPageInfo",
+                           body={}).data or {}
+
+    def agent_candidates(self) -> list:
+        """GD-16：可提现的代理列表（提代理的 agentUserId 从这里取）。"""
+        return self.c.post("/api/v1/guild/withdraw/getUserWithdrawPageInfoAgentList",
+                           body={}).data or []
 
     @staticmethod
     def coins_for_withdraw(dollar: int, coins_per_dollar: int = COINS_PER_DOLLAR) -> int:
@@ -148,7 +174,12 @@ class GuildDomain:
 
     # ── 资金操作（高风险，测试默认不调用）────────────────
     def exchange_coin_dollar(self, coins: int, dollar: str) -> None:
-        """GD-10：金币兑美元。⚠️ 真实资金操作。"""
+        """GD-10：钻石兑美元。
+
+        :param coins: **钻石**数量（不是金币），如 240000 → $6。
+        效果：钻石 -coins，美元 +dollar，产生 DIAMOND 账单（operate=2）。
+        ⚠️ 真实资金操作。
+        """
         self.c.post("/api/v1/guild/withdraw/exchangeCoinDollar",
                     body={"coins": int(coins), "coinDollar": str(dollar)})
 
@@ -169,6 +200,24 @@ class GuildDomain:
         """
         self.c.post("/api/v1/guild/withdraw/withdrawGuildCommission",
                     body={"memberReqList": members})
+
+    def withdraw_to_agent_commission(self, dollar: float, agent_user_id: str) -> None:
+        """GD-13b：公会长提成提现给代理。⚠️ 真实资金操作。
+
+        效果：commissionTotal -dollar，**不产生钱包账单**，只留提现记录
+        （sourceType=2，有机会被代理拒绝，status=2 并原路退回）。
+        """
+        self.c.post("/api/v1/guild/withdraw/guildWithdrawAgent",
+                    body={"agentUserId": str(agent_user_id), "dollar": str(dollar)})
+
+    def withdraw_to_agent_coin_dollar(self, dollar: float, agent_user_id: str) -> None:
+        """GD-13c：钻石美金提现给代理。⚠️ 真实资金操作。
+
+        效果：coinDollarTotal -dollar，**不产生钱包账单**，只留提现记录
+        （sourceType=3，可能被拒绝）。
+        """
+        self.c.post("/api/v1/guild/withdraw/coinDollarWithdrawAgent",
+                    body={"agentUserId": str(agent_user_id), "dollar": str(dollar)})
 
     # ── 工具 ────────────────────────────────────────────
     @staticmethod
