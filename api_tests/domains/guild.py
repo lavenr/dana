@@ -22,9 +22,15 @@ from datetime import datetime
 
 from clients import DanaClient
 
-# 实测：薪资/结算类接口目前只暴露 halfMonth 这一条路径，
-# 传 month 会 404（即使公会的 settleType 是 MONTH）。所以统一走 halfMonth。
-SETTLE_PATH = {"HALF_MONTH": "halfMonth", "MONTH": "halfMonth"}
+# 结算类型是公会属性，三种是独立公会：
+#   MONTH（月结）/ HALF_MONTH（半月结）/ WEEK（周结）
+# 后台可切换类型，切换会清除该公会当前数据。
+#
+# 实测路径支持情况：
+#   week      ✅ 200
+#   halfMonth ✅ 200
+#   month     ❌ 404（即使公会 settleType=MONTH，疑似接口缺失，暂用 halfMonth 兜底）
+SETTLE_PATH = {"WEEK": "week", "HALF_MONTH": "halfMonth", "MONTH": "halfMonth"}
 
 # 提现记录状态（getUserWithdrawRecordList 的 status）
 WITHDRAW_STATUS = {1: "等待中", 2: "拒绝", 3: "成功", 4: "超时"}
