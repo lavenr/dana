@@ -14,7 +14,7 @@ room_gift_sender.py — 麦上全员互送礼脚本（测试环境专用）
        不中断，继续下一个人，最后输出汇总
 
 运行示例：
-    python3 room_gift_sender.py --ruid 1101236                    # 全麦位循环送礼
+    python3 room_gift_sender.py --ruid 1101230                    # 全麦位循环送礼
     python3 room_gift_sender.py --ruid 1101239 --limit 1          # 冒烟：只让第 1 个麦位的人送
     python3 room_gift_sender.py --ruid 1101239 --dry-run          # 演练：只打印计划不发请求
 
@@ -59,7 +59,7 @@ PATH_GIFT_MULTI_SEND = "/api/v1/props/gift/multiSend"
 # 写死的业务参数（需求约定：不做成命令行参数，改这里即可）
 # 取自抓包示例：propid=61456 的礼物单价 50 金币（响应 allCoin=50）
 # ---------------------------------------------------------------------------
-PROPID = "61466"       # 礼物 ID（字符串，与服务端一致）
+PROPID = "61291"       # 礼物 ID（字符串，与服务端一致）
 GIFT_NUM = 77           # 每次发送的礼物数量（整数）
 ISALL = 1              # 全麦送礼标记（整数 1，抓包原样）
 BACKPACK = False       # 不走背包库存，直接钱包扣费

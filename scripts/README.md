@@ -17,12 +17,13 @@ Redis 访问方式统一为**原始 socket 手写 RESP 协议**，不需要装 `
 | 脚本 | 用途 | 关键参数 | 前置条件 |
 |---|---|---|---|
 | `room_seat_keeper.py` | 进房上麦保活。SCAN Redis 取前 N 个用户，进房+上麦+心跳；可选发房间公屏消息 | `--ruid 1101230` `--limit 2` `--duration 25` `--verbose` `--chat` `--chat-interval 60` `--chat-message "Good evening"` | Redis + 房间 |
+| `room_gift_round_keeper.py` | 倒序分批取 token，每轮约 30 人上麦保活 1 分钟，麦上用户两两互送礼物，到点换下一批（批量造收礼记录） | `--ruid 1101230` `--batch-size 30` `--round-seconds 60` `--gift-id 61291` `--gift-num 1` `--max-rounds 0` | Redis + 房间 |
 | `uid_seat_keeper.py` | 指定 UID 上麦保活（按脚本顶部 `UID_LIST`） | `--duration 25` `--dry-run` | Redis + 房间 |
 | `room_gift_sender.py` | 麦上全员互送礼（`PROPID=61466` `GIFT_NUM=77`） | `--ruid 1101236` `--limit 1` `--dry-run` | 房间已有人上麦 |
 | `room_gift_sender_propid61456.py` | 同上，参数不同（`PROPID=61456` `GIFT_NUM=1`）⚠️ 见下方说明 | 同上 | 同上 |
 | `batch_gift.py` | 批量送礼：前 50 个用户各以自己的身份送一次 | `--limit 2` `--dry-run` | Redis |
 | `gift_with_refill.py` | 送礼 + 自动补币编排（余额不足则调后台补 10000 再重试） | `--limit 3` `--dry-run` | Redis + `admin_token.txt` |
-| `admin_grant_coin.py` | 管理后台批量赠送金币（治 `code=500299` 余额不足） | `--uids 1101744,1101859` `--uids-file failed.txt` `--num 100000` `--dry-run` | `admin_token.txt` |
+| `admin_grant_coin.py` | 管理后台批量赠送金币（治 `code=500299` 余额不足）。**不给 `--uids` 时自动取 Redis 全部有效 token 的 uid** | `--num 100000`（默认 Redis 全量）`--uids 1101744,1101859` `--uids-file failed.txt` `--dry-run` | `admin_token.txt` + Redis |
 | `gift_config_concurrent.py` | 礼物配置接口并发测试（验证缓存变更瞬间是否会报错） | `--top 30` `--version 722` `--barrier-timeout 10` | Redis + 房间 |
 | `batch_concern.py` | 批量关注 / 取关同一目标用户 | `--limit 5` `--dry-run` | Redis |
 | `refund_api_test.py` | 退款接口 `POST /payment/payout/apply/test/refund/{orderNo}` | `DRY_RUN=1` | 仅标准库 urllib |

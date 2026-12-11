@@ -8,14 +8,19 @@ admin_grant_coin.py — 管理后台批量赠送金币脚本（测试环境专�
     用户补币，补完再重跑送礼，保证送礼链路能走通。
 
 链路：
-    uid 列表（命令行传入）
+    uid 列表（不传时自动取 Redis 全部有效 token 的 uid）
         → MySQL partynow.user_info 反查 dana_id（客户端 uid 与管理后台 danaId 的对应）
         → 拼 danaIds（英文逗号分隔）调管理后台接口批量赠送金币
 
 运行示例：
-    python3 admin_grant_coin.py --uids 1101744,1101859 --num 100000
-    python3 admin_grant_coin.py --uids 1101744,1101859 --num 100000 --dry-run
+    python3 admin_grant_coin.py --num 100000                 # 不给 uid：Redis 全部有效 token 各送一次
+    python3 admin_grant_coin.py --num 100000 --dry-run       # 先看会给谁加
+    python3 admin_grant_coin.py --uids 1101744,1101859 --num 100000   # 只补指定用户
     python3 admin_grant_coin.py --uids-file failed.txt --num 100000
+
+uid 来源优先级：
+    --uids / --uids-file 显式指定 > Redis（temp_token:* 里 value 非空的 key）。
+    走 Redis 时 size 由库里 token 决定，脚本不再需要手工维护名单。
 
 Token 说明（重要）：
     管理后台的 JWT 在「重新登录」后即失效，所以不写死在代码里。取值优先级：
@@ -32,6 +37,7 @@ Token 说明（重要）：
 import argparse
 import json
 import os
+import socket
 import sys
 import time
 from datetime import datetime
@@ -55,6 +61,10 @@ DB_PORT = 3306
 DB_USER = "tester"
 DB_PASSWORD = "test123"
 DB_NAME = "partynow"
+
+REDIS_HOST = "192.168.0.233"
+REDIS_PORT = 6379
+TOKEN_KEY_PREFIX = "temp_token:"   # Redis 里用户凭证的 key 前缀：temp_token:<uid>
 
 # 后台接口的固定业务参数（可被命令行覆盖）
 DEFAULT_MODE = 1          # 1=增加，2=减少
@@ -82,6 +92,63 @@ def log(msg: str, level: str = "INFO") -> None:
     elapsed = time.monotonic() - _t0
     stamp = datetime.now().strftime("%H:%M:%S")
     print(f"[{stamp} +{elapsed:06.1f}s] [{level:<4}] {msg}", flush=True)
+
+
+# ---------------------------------------------------------------------------
+# 极简 Redis 客户端（原生 socket 实现 RESP，与其他脚本同一套做法）
+#
+# 只为「扫一遍 temp_token:* 拿全部有效 uid」这一个用途：SCAN 增量遍历 + GET。
+# 不引入 redis-py，保持脚本拷走即跑。
+# ---------------------------------------------------------------------------
+class SimpleRedis:
+    def __init__(self, host: str, port: int, timeout: float = 5.0):
+        self.sock = socket.create_connection((host, port), timeout=timeout)
+        self.rfile = self.sock.makefile("rb")
+
+    def _cmd(self, *args) -> object:
+        buf = b"*%d\r\n" % len(args)
+        for a in args:
+            if isinstance(a, int):
+                a = str(a)
+            a = a.encode() if isinstance(a, str) else a
+            buf += b"$%d\r\n%s\r\n" % (len(a), a)
+        self.sock.sendall(buf)
+        return self._read_reply()
+
+    def _read_reply(self) -> object:
+        line = self.rfile.readline()
+        if not line:
+            raise ConnectionError("Redis 连接被关闭")
+        t, rest = line[:1], line[1:-2].decode(errors="replace")
+        if t == b"+":
+            return rest
+        if t == b"-":
+            raise RuntimeError(f"Redis 错误: {rest}")
+        if t == b":":
+            return int(rest)
+        if t == b"$":
+            n = int(rest)
+            if n == -1:
+                return None
+            return self.rfile.read(n + 2)[:-2].decode(errors="replace")
+        if t == b"*":
+            return [self._read_reply() for _ in range(int(rest))]
+        raise RuntimeError(f"未知 RESP 类型: {t!r}")
+
+    def scan_all(self, match: str, count: int = 2000) -> list:
+        """SCAN 游标遍历全库：一次只回一小片，必须循环到 cursor=0。"""
+        keys, cursor = [], "0"
+        while True:
+            cursor, batch = self._cmd("SCAN", cursor, "MATCH", match, "COUNT", count)
+            keys.extend(batch)
+            if cursor == "0":
+                return keys
+
+    def get(self, key: str):
+        return self._cmd("GET", key)
+
+    def close(self):
+        self.sock.close()
 
 
 # ---------------------------------------------------------------------------
@@ -302,8 +369,11 @@ def parse_args():
     p = argparse.ArgumentParser(
         description="管理后台批量赠送金币：uid → dana_id → 后台加币",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    p.add_argument("--uids", default="", help="客户端 uid 列表，英文逗号分隔")
+    p.add_argument("--uids", default="",
+                   help="客户端 uid 列表，英文逗号分隔；留空则自动取 Redis 全部有效 token 的 uid")
     p.add_argument("--uids-file", default="", help="从文件读 uid（每行一个，或逗号分隔）")
+    p.add_argument("--redis-host", default=REDIS_HOST, help="Redis 地址（--uids 留空时使用）")
+    p.add_argument("--redis-port", type=int, default=REDIS_PORT, help="Redis 端口")
     p.add_argument("--num", type=int, default=100000, help="赠送金币数量")
     p.add_argument("--mode", type=int, default=DEFAULT_MODE, help="1=增加 2=减少")
     p.add_argument("--give-type", type=int, default=DEFAULT_GIVE_TYPE, help="1=金币")
@@ -323,8 +393,32 @@ def parse_args():
     return p.parse_args()
 
 
+def collect_redis_uids(args) -> list:
+    """扫描 Redis temp_token:*，返回所有「有效 token」对应的 uid（数字升序）。
+
+    有效 = key 形如 temp_token:<数字 uid> 且 GET 到的 value 去掉引号后非空。
+    与 room_seat_keeper.py 的取数口径一致，只是这里要的是全量而不是前 N 个。
+    """
+    r = SimpleRedis(args.redis_host, args.redis_port)
+    try:
+        keys = r.scan_all(f"{TOKEN_KEY_PREFIX}*")
+        uids = []
+        for k in keys:
+            uid = k[len(TOKEN_KEY_PREFIX):]
+            if not uid.isdigit():
+                log(f"跳过非 uid key：{k!r}", "WARN")
+                continue
+            if (r.get(k) or "").strip().strip('"'):
+                uids.append(uid)
+        uids.sort(key=int)
+        log(f"Redis 扫描到 {len(keys)} 个 temp_token，有效 {len(uids)} 个")
+        return uids
+    finally:
+        r.close()
+
+
 def collect_uids(args) -> list:
-    """合并 --uids 与 --uids-file，去重保序。"""
+    """合并 --uids 与 --uids-file，去重保序；两者都没给时从 Redis 取全部有效 uid。"""
     raw = []
     if args.uids:
         raw.extend(args.uids.replace("，", ",").split(","))
@@ -338,6 +432,10 @@ def collect_uids(args) -> list:
                 line = line.strip()
                 if line:
                     raw.extend(line.replace("，", ",").split(","))
+    if not raw:
+        log("未指定 --uids/--uids-file，改为扫描 Redis 全部有效 token")
+        return collect_redis_uids(args)
+
     uids, seen = [], set()
     for u in raw:
         u = u.strip()
@@ -351,7 +449,7 @@ def main():
     args = parse_args()
     uids = collect_uids(args)
     if not uids:
-        log("没有提供 uid。用 --uids 1101744,1101859 或 --uids-file 指定", "ERROR")
+        log("没有可用 uid：Redis 里也没有有效 temp_token，退出", "ERROR")
         sys.exit(1)
 
     log(f"目标 {len(uids)} 个 uid | 赠送 {args.num} 金币 | mode={args.mode}(1增 2减) "
