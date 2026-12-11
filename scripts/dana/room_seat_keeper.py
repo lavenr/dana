@@ -42,6 +42,17 @@ from datetime import datetime
 
 import requests
 
+def new_session() -> requests.Session:
+    """统一的 HTTP Session：跳过本机系统代理。
+
+    测试服务端是内网地址（192.168.0.233），本机若开了系统代理（如 127.0.0.1:8888），
+    requests 默认会把内网请求也交给代理，表现为随机 ProxyError / 连接被中途掐断。
+    trust_env=False 让脚本只认代码里写的地址，不读代理环境变量与系统代理设置。
+    """
+    session = requests.Session()
+    session.trust_env = False
+    return session
+
 # ---------------------------------------------------------------------------
 # 全局常量：这些值来自抓包，服务端可能校验其中部分字段，
 # 所以除 token/deviceid/time 这三个"明显该变"的字段外，其余原样复刻。

@@ -81,6 +81,17 @@ STATIC_HEADERS = {
 _print_lock = threading.Lock()
 _t0 = time.monotonic()
 
+def new_session() -> requests.Session:
+    """统一的 HTTP Session：跳过本机系统代理。
+
+    测试服务端是内网地址（192.168.0.233），本机若开了系统代理（如 127.0.0.1:8888），
+    requests 默认会把内网请求也交给代理，表现为随机 ProxyError / 连接被中途掐断。
+    trust_env=False 让脚本只认代码里写的地址，不读代理环境变量与系统代理设置。
+    """
+    session = requests.Session()
+    session.trust_env = False
+    return session
+
 
 def log(msg: str, level: str = "INFO") -> None:
     """线程安全日志（多线程下 print 可能写半行）。"""
@@ -289,7 +300,7 @@ def seat_batch(batch: list, args, stats: Stats) -> list:
     """
     seated, occupied, blocked = [], {}, set()
     seat_total = args.seats
-    session = requests.Session()
+    session = new_session()
 
     for i, (uid, token) in enumerate(batch, 1):
         free = [s for s in range(1, seat_total + 1)
@@ -347,7 +358,7 @@ def seat_batch(batch: list, args, stats: Stats) -> list:
 def heartbeat_worker(user: dict, args, stop_event: threading.Event, stats: Stats):
     """每 --interval 秒一次 heartbeat?ruid=&uid=，stop_event 唤醒即退出。"""
     uid, seat = user["uid"], user["seat"]
-    session = requests.Session()
+    session = new_session()
     n = 0
     try:
         while not stop_event.is_set():
@@ -442,7 +453,7 @@ def session_for(user: dict) -> requests.Session:
     """每个用户复用一个 Session（keep-alive）；懒建后缓存在 user 字典里。"""
     sess = user.get("_session")
     if sess is None:
-        sess = requests.Session()
+        sess = new_session()
         user["_session"] = sess
     return sess
 

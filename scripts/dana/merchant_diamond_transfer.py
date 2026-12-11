@@ -35,6 +35,17 @@ from pathlib import Path
 
 import requests
 
+def new_session() -> requests.Session:
+    """统一的 HTTP Session：跳过本机系统代理。
+
+    测试服务端是内网地址（192.168.0.233），本机若开了系统代理（如 127.0.0.1:8888），
+    requests 默认会把内网请求也交给代理，表现为随机 ProxyError / 连接被中途掐断。
+    trust_env=False 让脚本只认代码里写的地址，不读代理环境变量与系统代理设置。
+    """
+    session = requests.Session()
+    session.trust_env = False
+    return session
+
 PATH_SELL_DIAMOND = "/api/v1/account/coinMerchant/sellDiamond"
 
 # 默认账号批次：脚本同目录的 accounts.txt（不存在时会自动生成模板）
@@ -103,8 +114,9 @@ def sell_diamond(base_url: str, account: Account, timeout: float = 20.0) -> dict
     payload = {"diamond": account.diamond, "obtainId": int(account.uid)}
     started = time.time()
     try:
-        resp = requests.post(base_url.rstrip("/") + PATH_SELL_DIAMOND,
-                             headers=HEADERS, json=payload, timeout=timeout)
+        with new_session() as session:
+            resp = session.post(base_url.rstrip("/") + PATH_SELL_DIAMOND,
+                                headers=HEADERS, json=payload, timeout=timeout)
         elapsed = int((time.time() - started) * 1000)
         try:
             body = resp.json()

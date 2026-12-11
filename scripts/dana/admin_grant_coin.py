@@ -87,6 +87,17 @@ ADMIN_HEADERS = {
 
 _t0 = time.monotonic()
 
+def new_session() -> requests.Session:
+    """统一的 HTTP Session：跳过本机系统代理。
+
+    测试服务端是内网地址（192.168.0.233），本机若开了系统代理（如 127.0.0.1:8888），
+    requests 默认会把内网请求也交给代理，表现为随机 ProxyError / 连接被中途掐断。
+    trust_env=False 让脚本只认代码里写的地址，不读代理环境变量与系统代理设置。
+    """
+    session = requests.Session()
+    session.trust_env = False
+    return session
+
 
 def log(msg: str, level: str = "INFO") -> None:
     elapsed = time.monotonic() - _t0
@@ -331,7 +342,7 @@ def grant_coin_single(admin_token: str, base_url: str, dana_ids: list, num: int,
     返回 (ok, code, msg, body)。为什么需要它：gift_with_refill.py 要在送礼
     流程里内联调补币，不能去 shell 调命令行，也不应重复写一份后台请求逻辑。
     """
-    session = requests.Session()
+    session = new_session()
     try:
         payload = {
             "danaIds": ",".join(str(d) for d in dana_ids),
@@ -469,7 +480,7 @@ def main():
     ordered = [(u, mapping[u]) for u in uids if u in mapping]
     log("uid → dana_id：" + " ".join(f"{u}→{d}" for u, d in ordered))
 
-    session = requests.Session()
+    session = new_session()
     ok_count, fail_count = 0, 0
     # 分批调用：一次请求带太多 danaId 可能触发后台参数长度/事务上限
     for start in range(0, len(ordered), args.batch_size):

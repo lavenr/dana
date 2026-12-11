@@ -87,6 +87,17 @@ STATIC_HEADERS = {
 _print_lock = threading.Lock()
 _t0 = time.monotonic()
 
+def new_session() -> requests.Session:
+    """统一的 HTTP Session：跳过本机系统代理。
+
+    测试服务端是内网地址（192.168.0.233），本机若开了系统代理（如 127.0.0.1:8888），
+    requests 默认会把内网请求也交给代理，表现为随机 ProxyError / 连接被中途掐断。
+    trust_env=False 让脚本只认代码里写的地址，不读代理环境变量与系统代理设置。
+    """
+    session = requests.Session()
+    session.trust_env = False
+    return session
+
 
 def log(msg: str, level: str = "INFO") -> None:
     elapsed = time.monotonic() - _t0
@@ -280,7 +291,7 @@ def seed_phase(users: list, args, stats: Stats) -> list:
     """
     seated, occupied, blocked = [], {}, set()
     seat_total = args.seats
-    session = requests.Session()   # 顺序流程共用连接，keep-alive 复用
+    session = new_session()   # 顺序流程共用连接，keep-alive 复用
 
     for i, (uid, token) in enumerate(users, 1):
         free = [s for s in range(1, seat_total + 1)
@@ -347,7 +358,7 @@ def heartbeat_worker(user: dict, args, stop_event: threading.Event, stats: Stats
     用 stop_event.wait() 而不是 sleep()：Ctrl+C 时能立刻叫醒所有线程退出。
     """
     uid, seat = user["uid"], user["seat"]
-    session = requests.Session()
+    session = new_session()
     n = 0
     try:
         while not stop_event.is_set():
